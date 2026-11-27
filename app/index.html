@@ -3,34 +3,47 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Anggaran Keluarga Wijaya — November 2026</title>
-<meta name="description" content="Anggaran Keluarga Wijaya: pemasukan Rp12.500.000, pengeluaran Rp8.000.000, sisa Rp4.500.000 — November 2026. Data contoh keluarga yang bisa diedit.">
-<link rel="stylesheet" href="./style.css">
+<title>Anggaran Keluarga Wijaya — Anggaran November 2026</title>
+<meta name="description" content="Anggaran rumah tangga Keluarga Wijaya, November 2026: pemasukan Rp12.500.000, pengeluaran Rp8.000.000, sisa Rp4.500.000. Simulator belanja harian, tagihan rutin, dan drill-down per kategori.">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="site-header">
-  <div class="wrap">
-    <p class="eyebrow">Buku kas keluarga &middot; Jakarta &middot; November 2026</p>
-    <h1>Anggaran Keluarga Wijaya</h1>
-    <p class="hero">Pemasukan Rp12.500.000 &middot; Pengeluaran Rp8.000.000 &middot; Sisa Rp4.500.000 &mdash; November 2026</p>
-    <p class="hero-sub">Contoh keluarga 2 dewasa + 2 anak. Semua angka di situs ini data contoh yang bisa diubah pengguna.</p>
-    <nav class="nav" aria-label="Navigasi utama">
-      <a href="#/">Dasbor</a>
-      <a href="#/transaksi">Transaksi</a>
-      <a href="#/anggaran">Anggaran</a>
-      <a href="#/tujuan">Tujuan</a>
-      <a href="#/laporan">Laporan</a>
-      <a href="#/panduan">Panduan</a>
-    </nav>
+<header class="site-head">
+  <div class="brand">
+    <span class="brand-mark">◈</span>
+    <div>
+      <strong>Anggaran Keluarga Wijaya</strong>
+      <span class="brand-sub">Buku kas keluarga · Jakarta · November 2026</span>
+    </div>
   </div>
+  <button id="menu-btn" aria-label="Buka menu navigasi" aria-expanded="false">☰ Menu</button>
+  <nav id="main-nav" aria-label="Navigasi utama">
+    <a href="#/">Dasbor</a>
+    <a href="#/transaksi">Transaksi</a>
+    <a href="#/anggaran">Anggaran</a>
+    <a href="#/tagihan">Tagihan</a>
+    <a href="#/tujuan">Tujuan</a>
+    <a href="#/laporan">Laporan</a>
+    <a href="#/panduan">Panduan</a>
+  </nav>
 </header>
 <main id="app" class="wrap"></main>
-<footer class="site-footer">
-  <div class="wrap">
-    <p>Anggaran Keluarga Wijaya — data contoh keluarga fiktif (2 dewasa + 2 anak, Jakarta), November 2026. Ubah angka sesuai keluargamu: tambah transaksi, ubah anggaran, dan hitung pembagian 50/30/20 dari pemasukanmu.</p>
-    <p>Tabungan bulan ini Rp2.500.000 (20% pemasukan) &middot; Dana darurat Rp9.750.000 dari Rp15.000.000 &middot; Liburan Rp4.200.000 dari Rp6.000.000 &middot; DP motor tercapai Rp5.000.000.</p>
-  </div>
+<footer class="wrap site-foot">
+  <p>Data contoh Keluarga Wijaya (2 dewasa + 2 anak, Jakarta), November 2026 — ubah sesuai keluargamu.
+  Pemasukan Rp12.500.000 · pengeluaran s/d 26 Nov Rp8.000.000 · sisa Rp4.500.000.</p>
 </footer>
-<script type="module" src="./main.js"></script>
+<script src="data.js"></script>
+<script src="charts.js"></script>
+<script src="simulator.js"></script>
+<script src="calculator.js"></script>
+<script src="views.js"></script>
+<script src="router.js"></script>
+<script>
+  document.getElementById("menu-btn").addEventListener("click", function () {
+    const nav = document.getElementById("main-nav");
+    const open = nav.classList.toggle("open");
+    this.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+</script>
 </body>
 </html>

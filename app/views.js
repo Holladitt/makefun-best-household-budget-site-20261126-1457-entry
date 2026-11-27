@@ -1,214 +1,294 @@
-// views.js — render tiap halaman hash-route menjadi string HTML.
-// Semua angka dihitung dari data.js + state (bulan aktif, transaksi tambahan,
-// anggaran yang diubah pengguna). Tidak ada angka yang ditulis tangan di sini.
+// Render tiap halaman (hash route) ke #app. Semua kontrol berfungsi di memori halaman.
+let currentMonth = "Nov";
+let txSort = { key: "date", dir: 1 };
+let txFilter = "Semua";
+let txQuery = "";
 
-import { ALLOCATION, CATEGORIES, FAMILY, GOALS, INCOME_TOTAL, MONTHS, TIPS, TRANSACTIONS, TREND, catLabel, catShort, fmt, fmtDate, fmtJt } from './data.js';
-import { barChart, lineChart, progressBar } from './charts.js';
-import { FAMILY_SPLIT, computeSplit } from './calculator.js';
-
-function monthOf(state) {
-  return MONTHS[state.month];
+function kpiCard(label, valueId, value, sub) {
+  return `<div class="kpi"><span class="kpi-label">${label}</span>
+    <strong class="kpi-value" id="${valueId}">${value}</strong>
+    <span class="kpi-sub">${sub}</span></div>`;
 }
 
-function expenseOf(state) {
-  const base = CATEGORIES.reduce((s, c) => s + c.actual[state.month], 0);
-  const added = state.month === 'nov'
-    ? state.added.reduce((s, t) => s + t.amount, 0)
-    : 0;
-  return base + added;
+function monthTotals() {
+  if (currentMonth === "Okt") return { income: DATA.october.income, spent: DATA.october.spent, left: DATA.october.left, saving: 2400000 };
+  return { income: DATA.income.total, spent: 8000000, left: 4500000, saving: 2500000 };
 }
 
-function allTx(state) {
-  return state.month === 'nov' ? TRANSACTIONS.concat(state.added) : [];
+function renderDashboard() {
+  const t = monthTotals();
+  const isNov = currentMonth === "Nov";
+  const recent = DATA.transactions.slice(0, 5).map((x) =>
+    `<li><span>${x.date}</span><span>${x.desc} — ${x.cat}</span><b>${fmtRp(x.amount)}</b></li>`).join("");
+  const simStrip = isNov
+    ? `<section class="card sim-strip" aria-label="Simulator belanja harian">
+        <div class="sim-head"><strong>Simulator: ubah anggaran, lihat sisa</strong>
+        <span class="sim-tag">simulasi: belanja <b id="sim-value">Rp2.000.000</b>/bulan</span></div>
+        <label class="sim-row">Belanja harian bulan ini
+          <input type="range" id="sim-slider" aria-label="Belanja harian bulan ini">
+          <span class="sim-out">Sisa <b id="sim-left">Rp4.850.000</b> · Tabungan <b id="sim-saving">Rp2.850.000</b></span>
+        </label>
+        <span class="sim-formula" id="sim-formula">Sisa = Rp12.500.000 − Rp7.650.000</span>
+      </section>`
+    : `<section class="card sim-strip"><strong>Simulator berlaku untuk November 2026.</strong>
+        <span class="sim-formula">Rincian kategori Oktober tidak tersedia — menampilkan total bulan Oktober.</span></section>`;
+  return `
+  <div class="dash-head">
+    <div><h1>Anggaran November 2026</h1>
+    <p class="lede">${DATA.family} · ${DATA.members} · ${DATA.city} · s/d 26 Nov 2026</p></div>
+    <div class="month-picker" role="group" aria-label="Pilih bulan">
+      <button data-month="Nov" class="${isNov ? "active" : ""}">Nov 2026</button>
+      <button data-month="Okt" class="${!isNov ? "active" : ""}">Okt 2026</button>
+    </div>
+  </div>
+  <section class="kpi-row">
+    ${kpiCard("Pemasukan", "kpi-income", fmtRp(t.income), "Gaji Rp9.500.000 + sampingan Rp2.000.000 + lain Rp1.000.000")}
+    ${kpiCard("Pengeluaran", "kpi-spent", fmtRp(t.spent), isNov ? "s/d 26 Nov 2026 · anggaran Rp8.650.000" : "total bulan Oktober 2026")}
+    ${kpiCard("Sisa", "kpi-left", fmtRp(t.left), "Pemasukan − pengeluaran")}
+    ${kpiCard("Tabungan bulan ini", "kpi-saving", fmtRp(t.saving), isNov ? "20% dari pemasukan" : "Sisa − dana darurat − cadangan")}
+  </section>
+  ${simStrip}
+  <div class="dash-grid">
+    <section class="card bars-card">
+      <h2>Anggaran vs aktual <span class="hint">klik bilah untuk detail kategori</span></h2>
+      ${isNov ? DATA.categories.map(categoryBar).join("") : `<p class="note">Rincian per kategori tersedia untuk November 2026. Total pengeluaran Oktober: ${fmtRp(DATA.october.spent)}.</p>`}
+      <div id="cat-detail"></div>
+    </section>
+    <div class="dash-right">
+      <section class="card trend-card">
+        <h2>Tren 6 bulan</h2>
+        ${trendBarChart(560, 148)}
+      </section>
+      <section class="card recent-card">
+        <h2>5 transaksi terakhir <a class="more" href="#/transaksi">Semua →</a></h2>
+        <ul class="tx-mini">${recent}</ul>
+      </section>
+    </div>
+  </div>`;
 }
 
-function kpiCards(state) {
-  const m = monthOf(state);
-  const expense = expenseOf(state);
-  const rest = INCOME_TOTAL - expense;
-  const cards = [
-    { label: 'Pemasukan', value: fmt(INCOME_TOTAL), sub: 'Gaji Rp9.500.000 + usaha Rp2.000.000 + lain-lain Rp1.000.000', href: '#/anggaran', note: m.label },
-    { label: 'Pengeluaran', value: fmt(expense), sub: 'Total aktual ' + m.label + ' dari anggaran Rp8.650.000', href: '#/anggaran', note: state.month === 'nov' ? 's/d 26 Nov 2026' : 'bulan penuh' },
-    { label: 'Sisa', value: fmt(rest), sub: 'Tabungan Rp2.500.000 · Dana darurat Rp1.000.000 · Cadangan Rp1.000.000', href: '#/tujuan', note: m.label },
-    { label: 'Tabungan bulan ini', value: fmt(2500000), sub: '20% dari pemasukan Rp12.500.000', href: '#/tujuan', note: 'Aturan 50/30/20' },
-  ];
-  return '<section class="kpi-grid" aria-label="Ringkasan bulan ini">'
-    + cards.map((c) => '<a class="kpi" href="' + c.href + '"><span class="kpi-label">' + c.label + '</span>'
-      + '<span class="kpi-value">' + c.value + '</span>'
-      + '<span class="kpi-sub">' + c.sub + '</span>'
-      + '<span class="kpi-note">' + c.note + '</span></a>').join('')
-    + '</section>';
+// Panel detail satu kategori: transaksi terkait + tips hemat spesifik.
+function categoryDetail(name) {
+  const cat = DATA.categories.find((c) => c.name === name);
+  if (!cat) return "";
+  const txs = DATA.transactions.filter((x) => x.cat === name);
+  const rows = txs.length
+    ? txs.map((x) => `<li><span>${x.date}</span><span>${x.desc}</span><b>${fmtRp(x.amount)}</b></li>`).join("")
+    : `<li><span>—</span><span>Tidak ada transaksi tercatat 15–26 Nov</span><b>—</b></li>`;
+  return `<div class="detail-panel">
+    <h3>Detail: ${cat.name}</h3>
+    <p>Anggaran ${fmtRp(cat.budget)} · Aktual ${fmtRp(cat.spent)} · Sisa ${fmtRp(cat.budget - cat.spent)} (${pct(cat.spent, cat.budget)}% terpakai)</p>
+    <ul class="tx-mini">${rows}</ul>
+    <p class="tip">💡 Tips hemat: ${cat.tip}</p>
+  </div>`;
 }
 
-function budgetBars(state) {
-  const rows = CATEGORIES.map((c) => {
-    const actual = c.actual[state.month];
-    const pct = Math.round((actual / c.budget) * 100);
-    const over = actual > c.budget;
-    return '<li class="budget-row"><div class="budget-head"><span class="budget-name">' + c.label + '</span>'
-      + '<span class="budget-nums">' + fmt(actual) + ' dari ' + fmt(c.budget) + ' · ' + pct + '%</span></div>'
-      + progressBar(pct, { over }) + '</li>';
-  }).join('');
-  return '<section class="panel"><h2>Anggaran vs aktual — ' + monthOf(state).label + '</h2>'
-    + '<ul class="budget-list">' + rows + '</ul>'
-    + '<p class="panel-link"><a href="#/anggaran">Lihat dan ubah anggaran &rarr;</a></p></section>';
+function bindDashboard() {
+  document.querySelectorAll(".month-picker button").forEach((b) =>
+    b.addEventListener("click", () => { currentMonth = b.dataset.month; ROUTER.render(); }));
+  document.querySelectorAll(".bar-row").forEach((row) =>
+    row.addEventListener("click", () => {
+      const box = document.getElementById("cat-detail");
+      if (box) box.innerHTML = categoryDetail(row.dataset.cat);
+    }));
+  if (currentMonth === "Nov") SIM.bind();
 }
 
-function trendPanel() {
-  const items = TREND.map((t) => ({ label: t.month, value: t.expense, labelValue: fmtJt(t.expense), highlight: t.month === 'Nov' }));
-  return '<section class="panel"><h2>Tren pengeluaran 6 bulan</h2>'
-    + '<p class="panel-sub">Pemasukan stabil Rp12,5 jt/bulan. Tabungan per bulan: Jun Rp4,9 jt · Jul Rp4,6 jt · Agu Rp4,3 jt · Sep Rp4,7 jt · Okt Rp4,4 jt · Nov Rp4,5 jt.</p>'
-    + barChart(items) + '</section>';
-}
-
-function recentTxPanel(state) {
-  if (state.month !== 'nov') {
-    return '<section class="panel"><h2>Transaksi terakhir</h2>'
-      + '<p>Data transaksi harian hanya dicatat untuk November 2026. Ringkasan Oktober tersedia di halaman Anggaran.</p>'
-      + '<p class="panel-link"><a href="#/anggaran">Lihat anggaran Oktober &rarr;</a></p></section>';
+// ---- Halaman Transaksi ----
+function filteredTx() {
+  let list = DATA.transactions.slice();
+  if (txFilter !== "Semua") list = list.filter((x) => x.cat === txFilter);
+  if (txQuery) {
+    const q = txQuery.toLowerCase();
+    list = list.filter((x) => (x.desc + " " + x.cat + " " + x.date).toLowerCase().includes(q));
   }
-  const rows = allTx(state).slice(0, 5).map((t) => '<li><span class="tx-date">' + fmtDate(t.date) + '</span><span class="tx-label">' + t.label + '</span><span class="tx-amount">' + fmt(t.amount) + '</span></li>').join('');
-  return '<section class="panel"><h2>5 transaksi terakhir</h2><ul class="tx-list">' + rows + '</ul>'
-    + '<p class="panel-link"><a href="#/transaksi">Lihat semua 12 transaksi &rarr;</a></p></section>';
-}
-
-function monthPicker(state) {
-  return '<div class="month-picker" role="group" aria-label="Pilih bulan">'
-    + '<span>Bulan:</span>'
-    + '<button type="button" data-action="month" data-month="nov" class="' + (state.month === 'nov' ? 'active' : '') + '">November 2026</button>'
-    + '<button type="button" data-action="month" data-month="okt" class="' + (state.month === 'okt' ? 'active' : '') + '">Oktober 2026</button>'
-    + '</div>';
-}
-
-export function renderDashboard(state) {
-  return '<h1 class="page-title">Dasbor ' + monthOf(state).label + '</h1>'
-    + monthPicker(state)
-    + kpiCards(state)
-    + '<div class="two-col">' + budgetBars(state) + trendPanel() + '</div>'
-    + recentTxPanel(state)
-    + '<section class="panel"><h2>Ke mana sisa Rp4.500.000 pergi?</h2><ul class="alloc-list">'
-    + ALLOCATION.map((a) => '<li><strong>' + a.label + '</strong><span>' + fmt(a.amount) + '</span><em>' + a.note + '</em></li>').join('')
-    + '</ul><p class="panel-sub">Total alokasi Rp4.500.000 sama dengan sisa pemasukan dikurangi pengeluaran November.</p></section>';
-}
-
-export function renderTransactions(state) {
-  const q = (state.query || '').toLowerCase();
-  let rows = allTx(state).slice();
-  if (state.filterCat !== 'semua') rows = rows.filter((t) => t.cat === state.filterCat);
-  if (q) rows = rows.filter((t) => (t.label + ' ' + catLabel(t.cat)).toLowerCase().includes(q));
-  rows.sort((a, b) => {
-    const d = state.sort.dir * (state.sort.key === 'date' ? (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) : a.amount - b.amount);
-    return d;
+  list.sort((a, b) => {
+    const k = txSort.key;
+    const va = k === "amount" ? a.amount : a[k];
+    const vb = k === "amount" ? b.amount : b[k];
+    return (va < vb ? -1 : va > vb ? 1 : 0) * txSort.dir;
   });
-  const opts = ['semua'].concat(CATEGORIES.map((c) => c.id)).map((id) => '<option value="' + id + '"' + (state.filterCat === id ? ' selected' : '') + '>' + (id === 'semua' ? 'Semua kategori' : catLabel(id)) + '</option>').join('');
-  const body = rows.map((t) => '<tr><td>' + fmtDate(t.date) + '</td><td>' + catLabel(t.cat) + '</td><td>' + t.label + '</td><td class="num">' + fmt(t.amount) + '</td></tr>').join('')
-    || '<tr><td colspan="4">Tidak ada transaksi yang cocok.</td></tr>';
-  const total = rows.reduce((s, t) => s + t.amount, 0);
-  const arrow = (key) => state.sort.key === key ? (state.sort.dir === 1 ? ' ▲' : ' ▼') : '';
-  return '<h1 class="page-title">Transaksi — 12 transaksi terakhir</h1>'
-    + '<p class="page-sub">15–26 November 2026. Total yang tampil: <strong>' + fmt(total) + '</strong>. Klik header tanggal atau jumlah untuk mengurutkan.</p>'
-    + '<section class="panel"><div class="tx-tools">'
-    + '<label>Kategori <select data-action="filter-cat">' + opts + '</select></label>'
-    + '<label>Cari <input type="search" data-action="search" value="' + state.query.replace(/"/g, '&quot;') + '" placeholder="cth: pasar, bensin, token"></label>'
-    + '</div>'
-    + '<div class="table-wrap"><table><thead><tr>'
-    + '<th><button type="button" data-action="sort" data-key="date">Tanggal' + arrow('date') + '</button></th>'
-    + '<th>Kategori</th><th>Keterangan</th>'
-    + '<th class="num"><button type="button" data-action="sort" data-key="amount">Jumlah' + arrow('amount') + '</button></th>'
-    + '</tr></thead><tbody>' + body + '</tbody></table></div></section>'
-    + '<section class="panel"><h2>Tambah transaksi</h2>'
-    + '<form data-action="add-tx" class="tx-form">'
-    + '<label>Tanggal <input type="date" name="date" value="2026-11-26" min="2026-11-01" max="2026-11-30" required></label>'
-    + '<label>Kategori <select name="cat">' + CATEGORIES.map((c) => '<option value="' + c.id + '">' + c.label + '</option>').join('') + '</select></label>'
-    + '<label>Keterangan <input type="text" name="label" maxlength="60" placeholder="cth: Belanja harian — pasar" required></label>'
-    + '<label>Jumlah (Rp) <input type="number" name="amount" min="1000" max="10000000" step="1000" value="100000" required></label>'
-    + '<button type="submit" class="btn">Tambah ke daftar</button>'
-    + '</form><p class="panel-sub">Transaksi baru langsung masuk tabel, menambah total pengeluaran, dan mengurangi sisa di dasbor. Disimpan di memori halaman ini saja.</p></section>';
+  return list;
 }
 
-export function renderBudget(state) {
-  const m = monthOf(state);
-  const rows = CATEGORIES.map((c) => {
-    const actual = c.actual[state.month];
-    const rest = c.budget - actual;
-    const pct = Math.round((actual / c.budget) * 100);
-    const over = actual > c.budget;
-    return '<tr><td>' + c.label + (c.detail ? '<br><small>' + c.detail + '</small>' : '') + '</td>'
-      + '<td class="num">' + fmt(c.budget) + '</td>'
-      + '<td class="num">' + fmt(actual) + '</td>'
-      + '<td class="num' + (rest < 0 ? ' neg' : '') + '">' + fmt(rest) + '</td>'
-      + '<td>' + progressBar(pct, { over }) + '<small>' + pct + '% dari anggaran' + (over ? ' — melewati anggaran' : '') + '</small></td>'
-      + '<td><button type="button" class="btn-small" data-action="edit-budget" data-cat="' + c.id + '">Ubah anggaran</button></td></tr>';
-  }).join('');
-  const totalBudget = CATEGORIES.reduce((s, c) => s + c.budget, 0);
-  const totalActual = expenseOf(state);
-  return '<h1 class="page-title">Anggaran — ' + m.label + '</h1>'
-    + '<p class="page-sub">Total anggaran Rp8.650.000 · total aktual ' + fmt(totalActual) + ' · sisa anggaran ' + fmt(totalBudget - totalActual) + '. Bilah berubah warna bila aktual melewati anggaran.</p>'
-    + '<section class="panel"><div class="table-wrap"><table><thead><tr><th>Kategori</th><th class="num">Anggaran</th><th class="num">Aktual</th><th class="num">Sisa</th><th>Progres</th><th></th></tr></thead>'
-    + '<tbody>' + rows + '</tbody>'
-    + '<tfoot><tr><td><strong>Total</strong></td><td class="num"><strong>' + fmt(totalBudget) + '</strong></td><td class="num"><strong>' + fmt(totalActual) + '</strong></td><td class="num"><strong>' + fmt(totalBudget - totalActual) + '</strong></td><td colspan="2"></td></tr></tfoot>'
-    + '</table></div><p class="panel-sub">Ubah anggaran: klik "Ubah anggaran", isi angka baru, tabel dan total langsung diperbarui. Anggaran yang diubah berlaku untuk November dan Oktober.</p></section>';
+function renderTransaksi() {
+  const cats = ["Semua", ...new Set(DATA.transactions.map((x) => x.cat))];
+  const total = DATA.transactions.reduce((a, x) => a + x.amount, 0);
+  const rows = filteredTx().map((x) =>
+    `<tr><td>${x.date}</td><td>${x.cat}</td><td>${x.desc}</td><td class="num">${fmtRp(x.amount)}</td></tr>`).join("");
+  return `<h1>Transaksi 15–26 November 2026</h1>
+  <p class="lede">Total ${DATA.transactions.length} transaksi · ${fmtRp(total)} tercatat di daftar ini. Klik header untuk mengurutkan.</p>
+  <section class="card"><div class="tx-tools">
+    <label>Cari <input type="search" id="tx-search" placeholder="mis. bensin" value="${txQuery}"></label>
+    <label>Kategori <select id="tx-filter">${cats.map((c) => `<option ${c === txFilter ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+  </div>
+  <table class="zebra"><thead><tr>
+    <th data-sort="date">Tanggal ↕</th><th data-sort="cat">Kategori ↕</th>
+    <th data-sort="desc">Keterangan ↕</th><th data-sort="amount">Jumlah ↕</th>
+  </tr></thead><tbody>${rows}</tbody></table></section>
+  <section class="card"><h2>Tambah transaksi</h2>
+  <form id="tx-add" class="form-row">
+    <label>Tanggal <input name="date" value="26 Nov" required></label>
+    <label>Kategori <select name="cat">${DATA.categories.map((c) => `<option>${c.name}</option>`).join("")}</select></label>
+    <label>Keterangan <input name="desc" placeholder="mis. Belanja sayur" required></label>
+    <label>Jumlah (Rp) <input name="amount" type="number" min="1000" step="1000" placeholder="50000" required></label>
+    <button type="submit">Tambah</button>
+  </form><p class="note" id="tx-add-msg">Transaksi baru langsung masuk tabel dan total di atas.</p></section>`;
 }
 
-export function renderGoals(state) {
-  const cards = GOALS.map((g) => {
-    const pct = Math.round((g.saved / g.target) * 100);
-    const done = pct >= 100;
-    return '<article class="goal-card"><h3>' + g.label + '</h3>'
-      + '<p class="goal-nums">' + fmt(g.saved) + ' dari ' + fmt(g.target) + ' · <strong>' + pct + '%</strong>' + (done ? ' · Tercapai' : '') + '</p>'
-      + progressBar(pct)
-      + '<p class="goal-note">' + g.note + (done ? '' : ' Sisa ' + fmt(g.target - g.saved) + ' lagi.') + '</p></article>';
-  }).join('');
-  const split = computeSplit(state.calcIncome);
-  return '<h1 class="page-title">Tujuan Tabungan</h1>'
-    + '<p class="page-sub">Tiga tujuan keluarga: dana darurat 65%, liburan keluarga 70%, DP motor 100% tercapai.</p>'
-    + '<section class="goal-grid">' + cards + '</section>'
-    + '<section class="panel"><h2>Kalkulator 50/30/20</h2>'
-    + '<p class="panel-sub">Masukkan pemasukan bulananmu, kalkulator membagi kebutuhan 50%, keinginan 30%, dan tabungan 20%.</p>'
-    + '<label class="calc-label">Pemasukan bulanan (Rp) <input type="number" data-action="calc" value="' + state.calcIncome + '" min="0" max="1000000000" step="50000"></label>'
-    + '<ul class="alloc-list">'
-    + '<li><strong>Kebutuhan (50%)</strong><span>' + fmt(split.needs) + '</span><em>Belanja, transport, listrik, air, pendidikan, kesehatan</em></li>'
-    + '<li><strong>Keinginan (30%)</strong><span>' + fmt(split.wants) + '</span><em>Makan di luar, hiburan, pakaian</em></li>'
-    + '<li><strong>Tabungan (20%)</strong><span>' + fmt(split.savings) + '</span><em>Dana darurat, liburan, DP motor</em></li>'
-    + '</ul>'
-    + '<p class="panel-sub">Contoh keluarga ini: kebutuhan Rp6.350.000 (50,8%) · keinginan Rp1.300.000 (10,4%) · tabungan Rp2.500.000 (20%) · lain-lain Rp350.000 (2,8%) · dana darurat + cadangan Rp2.000.000. Total Rp12.500.000.</p></section>';
+function bindTransaksi() {
+  const search = document.getElementById("tx-search");
+  if (search) search.addEventListener("input", () => { txQuery = search.value; ROUTER.render(false); restoreTxFocus(); });
+  const filter = document.getElementById("tx-filter");
+  if (filter) filter.addEventListener("change", () => { txFilter = filter.value; ROUTER.render(); });
+  document.querySelectorAll("th[data-sort]").forEach((th) =>
+    th.addEventListener("click", () => {
+      const k = th.dataset.sort;
+      if (txSort.key === k) txSort.dir *= -1; else txSort = { key: k, dir: 1 };
+      ROUTER.render();
+    }));
+  const form = document.getElementById("tx-add");
+  if (form) form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    DATA.transactions.unshift({
+      date: fd.get("date"), cat: fd.get("cat"), desc: fd.get("desc"),
+      amount: Number(fd.get("amount"))
+    });
+    ROUTER.render();
+    const msg = document.getElementById("tx-add-msg");
+    if (msg) msg.textContent = "Transaksi ditambahkan — tabel dan total sudah diperbarui.";
+  });
 }
 
-export function renderReport(state) {
-  const sorted = TREND.slice().sort((a, b) => a.expense - b.expense);
-  const cheapest = sorted[0];
-  const priciest = sorted[sorted.length - 1];
-  const line = TREND.map((t) => ({ label: t.month, value: t.expense, labelValue: fmtJt(t.expense) }));
-  const bars = CATEGORIES.map((c) => ({ label: catShort(c.id), value: c.actual[state.month], labelValue: fmtJt(c.actual[state.month]), highlight: c.id === 'belanja' }));
-  return '<h1 class="page-title">Laporan — tren 6 bulan</h1>'
-    + '<p class="page-sub">Bulan paling hemat: <strong>' + cheapest.month + ' 2026, ' + fmt(cheapest.expense) + '</strong> · Bulan paling boros: <strong>' + priciest.month + ' 2026, ' + fmt(priciest.expense) + '</strong>. Dihitung dari data tren di bawah ini.</p>'
-    + '<section class="panel"><h2>Grafik garis — total pengeluaran per bulan</h2>' + lineChart(line) + '</section>'
-    + '<section class="panel"><h2>Grafik batang — pengeluaran per kategori, ' + monthOf(state).label + '</h2>'
-    + '<p class="panel-sub">Belanja harian paling besar: Rp2.350.000. Total November Rp8.000.000.</p>'
-    + barChart(bars) + '</section>'
-    + '<section class="panel"><h2>Ringkasan 6 bulan</h2><ul class="alloc-list">'
-    + TREND.map((t) => '<li><strong>' + t.month + ' 2026</strong><span>' + fmt(t.expense) + '</span><em>Tabungan ' + fmt(INCOME_TOTAL - t.expense) + '</em></li>').join('')
-    + '</ul></section>';
+function restoreTxFocus() {
+  const s = document.getElementById("tx-search");
+  if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
 }
 
-export function renderGuide() {
-  const s = FAMILY_SPLIT;
-  return '<h1 class="page-title">Panduan — metode 50/30/20</h1>'
-    + '<p class="page-sub">Cara Keluarga Wijaya membagi Rp12.500.000 setiap bulan. Data contoh — ubah sesuai keluargamu.</p>'
-    + '<section class="panel"><h2>50/30/20 dengan angka keluarga ini</h2>'
-    + '<ul class="alloc-list">'
-    + '<li><strong>Kebutuhan 50,8%</strong><span>' + fmt(s.needs) + '</span><em>Belanja harian + transport + listrik + air/internet + pendidikan + kesehatan</em></li>'
-    + '<li><strong>Keinginan 10,4%</strong><span>' + fmt(s.wants) + '</span><em>Makan di luar + hiburan + pakaian</em></li>'
-    + '<li><strong>Tabungan 20%</strong><span>' + fmt(s.savings) + '</span><em>Dana darurat, liburan, DP motor</em></li>'
-    + '<li><strong>Lain-lain 2,8%</strong><span>' + fmt(s.other) + '</span><em>Servis dan keperluan tak terduga</em></li>'
-    + '<li><strong>Dana darurat + cadangan</strong><span>' + fmt(s.reserve) + '</span><em>Tambahan dari sisa bulan ini</em></li>'
-    + '</ul><p class="panel-sub">Jumlah: ' + fmt(s.needs + s.wants + s.savings + s.other + s.reserve) + ' = pemasukan Rp12.500.000.</p></section>'
-    + '<section class="panel"><h2>5 tips hemat yang konkret</h2><ol class="tips">'
-    + TIPS.map((t) => '<li><strong>' + t.title + '</strong><p>' + t.body + '</p></li>').join('')
-    + '</ol></section>'
-    + '<section class="panel"><h2>Catatan data</h2><p>Semua angka di situs ini adalah data contoh ' + FAMILY.name + ' (' + FAMILY.members + ', ' + FAMILY.city + ') untuk November 2026. ' + FAMILY.note + ' Tidak ada data pribadi sungguhan.</p></section>';
+// ---- Halaman Anggaran ----
+function renderAnggaran() {
+  const rows = DATA.categories.map((c, i) => {
+    const left = c.budget - c.spent;
+    return `<tr data-cat="${c.name}" tabindex="0">
+      <td>${c.name}</td><td class="num">${fmtRp(c.budget)}</td><td class="num">${fmtRp(c.spent)}</td>
+      <td class="num">${fmtRp(left)}</td>
+      <td><span class="bar-track slim"><span class="bar-fill" style="width:${Math.min(100, pct(c.spent, c.budget))}%"></span></span> ${pct(c.spent, c.budget)}%</td>
+      <td><input type="number" class="budget-edit" data-idx="${i}" value="${c.budget}" min="0" step="50000" aria-label="Ubah anggaran ${c.name}"></td>
+    </tr>`;
+  }).join("");
+  const totalB = DATA.categories.reduce((a, c) => a + c.budget, 0);
+  const totalS = DATA.categories.reduce((a, c) => a + c.spent, 0);
+  return `<h1>Anggaran November 2026</h1>
+  <p class="lede">Total anggaran ${fmtRp(totalB)} · aktual ${fmtRp(totalS)} · sisa anggaran ${fmtRp(totalB - totalS)}. Klik baris untuk detail kategori; ubah angka anggaran lalu tekan Enter.</p>
+  <section class="card"><table class="zebra"><thead><tr>
+    <th>Kategori</th><th>Anggaran</th><th>Aktual</th><th>Sisa</th><th>Terpakai</th><th>Ubah anggaran (Rp)</th>
+  </tr></thead><tbody>${rows}</tbody></table></section>
+  <div id="cat-detail"></div>`;
 }
 
-export function renderNotFound() {
-  return '<h1 class="page-title">Halaman tidak ditemukan</h1><p class="page-sub">Coba salah satu halaman di atas: Dasbor, Transaksi, Anggaran, Tujuan, Laporan, atau Panduan.</p>';
+function bindAnggaran() {
+  document.querySelectorAll("#app tbody tr[data-cat]").forEach((tr) =>
+    tr.addEventListener("click", (e) => {
+      if (e.target.classList.contains("budget-edit")) return;
+      const box = document.getElementById("cat-detail");
+      if (box) box.innerHTML = categoryDetail(tr.dataset.cat);
+    }));
+  document.querySelectorAll(".budget-edit").forEach((inp) =>
+    inp.addEventListener("change", () => {
+      const c = DATA.categories[Number(inp.dataset.idx)];
+      c.budget = Math.max(0, Number(inp.value) || 0);
+      ROUTER.render();
+    }));
+}
+
+// ---- Halaman Tagihan (baru v2) ----
+function billsPaidTotal() {
+  return DATA.bills.filter((b) => b.paid).reduce((a, b) => a + b.amount, 0);
+}
+
+function renderTagihan() {
+  const rows = DATA.bills.map((b, i) => `<tr>
+    <td>${b.name}</td><td class="num">${fmtRp(b.amount)}</td>
+    <td>Tiap tanggal ${b.due}</td>
+    <td>${b.paid ? (b.paidDate ? `Lunas ${b.paidDate}` : "Lunas") : "Belum lunas"}</td>
+    <td><button class="bill-btn" data-idx="${i}">${b.paid ? "Batalkan lunas" : "Tandai lunas"}</button></td>
+  </tr>`).join("");
+  const total = DATA.bills.reduce((a, b) => a + b.amount, 0);
+  return `<h1>Tagihan rutin bulanan</h1>
+  <p class="lede">Tagihan yang datang tiap bulan untuk ${DATA.family}. Total tagihan rutin ${fmtRp(total)}/bulan.</p>
+  <section class="card"><table class="zebra"><thead><tr>
+    <th>Tagihan</th><th>Jumlah</th><th>Jatuh tempo</th><th>Status</th><th>Aksi</th>
+  </tr></thead><tbody>${rows}</tbody></table>
+  <p class="bill-total">Sudah dibayar bulan ini: <strong id="bills-paid">${fmtRp(billsPaidTotal())}</strong> dari ${fmtRp(total)}</p></section>
+  <section class="card"><h2>Kenapa dicatat terpisah?</h2>
+  <p>Tagihan rutin sudah termasuk di kategori anggaran (listrik, air + internet, pendidikan), tapi tanggal jatuh temponya berbeda-beda. Mencatatnya di satu tempat mencegah ada tagihan yang telat dibayar — semuanya jatuh tempo sebelum tanggal 25 tiap bulan.</p></section>`;
+}
+
+function bindTagihan() {
+  document.querySelectorAll(".bill-btn").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const b = DATA.bills[Number(btn.dataset.idx)];
+      b.paid = !b.paid;
+      b.paidDate = "";
+      ROUTER.render();
+    }));
+}
+
+// ---- Halaman Tujuan ----
+function renderTujuan() {
+  const cards = DATA.goals.map((g, i) => {
+    const p = pct(g.saved, g.target);
+    const done = g.saved >= g.target;
+    return `<div class="goal-card"><h3>${g.name}</h3>
+      <p class="goal-nums">${fmtRp(g.saved)} dari ${fmtRp(g.target)} · ${p}%</p>
+      <span class="bar-track"><span class="bar-fill" style="width:${p}%"></span></span>
+      <p>Tercapai dalam: <strong id="goal-months-${i}">${done ? "tercapai" : "—"}</strong></p>
+      ${done ? `<p class="goal-done">✓ Tercapai — DP motor sudah lunas.</p>` : ""}
+    </div>`;
+  }).join("");
+  return `<h1>Tujuan tabungan</h1>
+  <p class="lede">Tiga tujuan ${DATA.family} per November 2026. Tambahkan tabungan/bulan di bawah untuk melihat kapan tiap tujuan tercapai.</p>
+  <section class="card sim-strip"><label class="sim-row">Tambahan tabungan/bulan (Rp)
+    <input type="number" id="extra-saving" value="500000" min="0" step="100000">
+    <span class="sim-out">Rumus: sisa bulan = (target − terkumpul) ÷ tambahan per bulan</span>
+  </label></section>
+  <section class="goal-grid">${cards}</section>
+  <section class="card"><h2>Kalkulator 50/30/20 — pemasukan ${fmtRp(DATA.income.total)}</h2>
+  <table class="zebra"><thead><tr><th>Pos</th><th>Target 50/30/20</th><th>Aktual keluarga ini</th><th>Catatan</th></tr></thead>
+  <tbody>${CALC.renderSplit()}</tbody></table>
+  <p class="note">Kebutuhan keluarga ini 50,8% — sedikit di atas patokan 50%. Keinginan hanya 10,4%, jauh di bawah 30%, sehingga tabungan bisa mencapai 20%.</p></section>`;
+}
+
+// ---- Halaman Laporan ----
+function renderLaporan() {
+  const t = DATA.trend;
+  const fullMonth = { Jun: "Juni", Jul: "Juli", Agu: "Agustus", Sep: "September", Okt: "Oktober", Nov: "November" };
+  const cheapest = t.reduce((a, b) => (b.spent < a.spent ? b : a));
+  const priciest = t.reduce((a, b) => (b.spent > a.spent ? b : a));
+  return `<h1>Laporan 6 bulan terakhir</h1>
+  <p class="lede">Juni–November 2026 · pemasukan tetap ${fmtRp(DATA.income.total)}/bulan.</p>
+  <section class="card"><h2>Pengeluaran per bulan</h2>${trendLineChart(1080, 260)}</section>
+  <section class="card"><h2>Pengeluaran per kategori — November</h2>
+  ${DATA.categories.map(categoryBar).join("")}<div id="cat-detail"></div></section>
+  <section class="card insight"><h2>Bulan paling hemat &amp; paling boros</h2>
+  <p><strong>Bulan paling hemat: ${fullMonth[cheapest.month]} — ${fmtJt(cheapest.spent)}</strong> (tabungan ${fmtJt(cheapest.saved)}). <strong>Bulan paling boros: ${fullMonth[priciest.month]} — ${fmtJt(priciest.spent)}</strong> (tabungan ${fmtJt(priciest.saved)}).</p>
+  <p>Selisih hemat vs boros ${fmtRp(priciest.spent - cheapest.spent)} — lebih dari tiga kali belanja pasar 26 Nov (Rp185.000).</p></section>`;
+}
+
+// ---- Halaman Panduan ----
+function renderPanduan() {
+  return `<h1>Panduan mengatur uang rumah tangga</h1>
+  <p class="lede">Metode 50/30/20 dengan angka nyata ${DATA.family}, November 2026.</p>
+  <section class="card"><h2>Metode 50/30/20</h2>
+  <p>Dari pemasukan ${fmtRp(DATA.income.total)}: <strong>50% kebutuhan</strong> (target ${fmtRp(6250000)}; aktual ${fmtRp(DATA.split.needs)}), <strong>30% keinginan</strong> (target ${fmtRp(3750000)}; aktual ${fmtRp(DATA.split.wants)}), <strong>20% tabungan</strong> (target ${fmtRp(2500000)}; aktual ${fmtRp(DATA.split.saving)}).</p>
+  <p>Keluarga ini menekan keinginan ke 10,4% — selisihnya dialihkan ke tabungan dan dana darurat.</p></section>
+  <section class="card"><h2>5 tips hemat konkret</h2><ol class="tips">
+  <li><strong>Bandingkan harga pasar vs supermarket</strong> sebelum belanja mingguan — belanja pasar 26 Nov hanya Rp185.000.</li>
+  <li><strong>Gabungkan perjalanan</strong> — bensin 25 Nov Rp150.000 + tol/parkir 18 Nov Rp75.000 membengkak bila urusan dikerjakan terpisah.</li>
+  <li><strong>Masak bekal 2 kali seminggu</strong> — sekali warteg keluarga 23 Nov Rp95.000; bekal memangkas pos makan di luar.</li>
+  <li><strong>Cek kebocoran keran</strong> bila tagihan air naik — air Rp150.000 + internet Rp500.000 sudah pas di anggaran Rp650.000.</li>
+  <li><strong>Manfaatkan promo hari kerja</strong> untuk hiburan keluarga — bioskop 19 Nov Rp160.000 lebih murah di hari kerja.</li>
+  </ol></section>
+  <p class="note">Data contoh — ubah sesuai keluargamu. Angka di situs ini adalah contoh Keluarga Wijaya, November 2026.</p>`;
 }
