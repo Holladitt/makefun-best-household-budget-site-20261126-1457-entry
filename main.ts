@@ -2,7 +2,7 @@
 // dossier.json dengan buildDossier dari vendor/makefun-frontend.ts (kit).
 // Node 22, standard library saja, tanpa network. Deterministis: dua run
 // menulis byte yang sama.
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-frontend.ts';
@@ -10,7 +10,6 @@ import { buildDossier } from './vendor/makefun-frontend.ts';
 const repoRoot = dirname(fileURLToPath(import.meta.url));
 const outDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
 
-rmSync(outDir, { recursive: true, force: true });
 mkdirSync(join(outDir, 'app'), { recursive: true });
 mkdirSync(join(outDir, 'screenshots'), { recursive: true });
 
