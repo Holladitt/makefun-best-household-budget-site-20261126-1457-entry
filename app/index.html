@@ -3,47 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Anggaran Keluarga Wijaya — Anggaran November 2026</title>
-<meta name="description" content="Anggaran rumah tangga Keluarga Wijaya, November 2026: pemasukan Rp12.500.000, pengeluaran Rp8.000.000, sisa Rp4.500.000. Simulator belanja harian, tagihan rutin, dan drill-down per kategori.">
+<title>Anggaran Keluarga Wijaya — Anggaran Rumah Tangga November 2026</title>
+<meta name="description" content="Anggaran rumah tangga Keluarga Wijaya, Jakarta, November 2026: pemasukan Rp12.500.000, pengeluaran Rp8.000.000, sisa Rp4.500.000. Simulator belanja, tantangan hemat Rp500.000, rencana mingguan, tagihan, dan tujuan tabungan.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="site-head">
-  <div class="brand">
-    <span class="brand-mark">◈</span>
-    <div>
-      <strong>Anggaran Keluarga Wijaya</strong>
-      <span class="brand-sub">Buku kas keluarga · Jakarta · November 2026</span>
-    </div>
-  </div>
-  <button id="menu-btn" aria-label="Buka menu navigasi" aria-expanded="false">☰ Menu</button>
-  <nav id="main-nav" aria-label="Navigasi utama">
-    <a href="#/">Dasbor</a>
-    <a href="#/transaksi">Transaksi</a>
-    <a href="#/anggaran">Anggaran</a>
-    <a href="#/tagihan">Tagihan</a>
-    <a href="#/tujuan">Tujuan</a>
-    <a href="#/laporan">Laporan</a>
-    <a href="#/panduan">Panduan</a>
+<header class="topbar">
+  <div class="brand">Anggaran Keluarga Wijaya<small>2 dewasa + 2 anak · Jakarta · November 2026</small></div>
+  <nav class="nav" id="main-nav" aria-label="Navigasi utama">
+    <a href="#/" data-route="">Dasbor</a>
+    <a href="#/mingguan" data-route="mingguan">Rencana Mingguan</a>
+    <a href="#/tagihan" data-route="tagihan">Tagihan</a>
+    <a href="#/tujuan" data-route="tujuan">Tujuan &amp; 50/30/20</a>
+    <a href="#/transaksi" data-route="transaksi">Transaksi</a>
   </nav>
+  <div class="monthpick" role="group" aria-label="Pilih bulan">
+    <span>Bulan:</span>
+    <button type="button" id="btn-nov" data-month="nov">November</button>
+    <button type="button" id="btn-okt" data-month="okt">Oktober</button>
+  </div>
 </header>
-<main id="app" class="wrap"></main>
-<footer class="wrap site-foot">
-  <p>Data contoh Keluarga Wijaya (2 dewasa + 2 anak, Jakarta), November 2026 — ubah sesuai keluargamu.
-  Pemasukan Rp12.500.000 · pengeluaran s/d 26 Nov Rp8.000.000 · sisa Rp4.500.000.</p>
-</footer>
+<main class="wrap" id="app" aria-live="polite"></main>
 <script src="data.js"></script>
 <script src="charts.js"></script>
-<script src="simulator.js"></script>
-<script src="calculator.js"></script>
-<script src="views.js"></script>
-<script src="router.js"></script>
-<script>
-  document.getElementById("menu-btn").addEventListener("click", function () {
-    const nav = document.getElementById("main-nav");
-    const open = nav.classList.toggle("open");
-    this.setAttribute("aria-expanded", open ? "true" : "false");
-  });
-</script>
+<script src="app.js"></script>
 </body>
 </html>
